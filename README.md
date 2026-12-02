@@ -1,46 +1,30 @@
 # dc-ytmusic-lite
 
-輕量化自架 Discord 音樂機器人，串流播放 YouTube 音訊，部署於個人 k3s 叢集（Raspberry Pi 5）。
+自己架來用的 Discord 音樂機器人，跑在 Raspberry Pi 5（k3s）上。
 
-## 特色
+貼 YouTube 網址就播，不能用關鍵字搜尋。音訊由 yt-dlp 抓下來，直接 pipe 給 ffmpeg 轉檔，不存檔。佇列放在記憶體裡，上限 50 首，重啟就沒了。播完或頻道沒人 5 分鐘後會自己離開。
 
-- 純網址輸入，不支援關鍵字搜尋
-- 串流播放，不落地存檔，不做本地快取
-- 播放中的訊息附帶 ⏸️ 暫停/繼續、⏭️ 跳過按鈕，也可使用指令 `/pause`、`/skip`操作
-- `/queue` 待播清單顯示標題（YouTube oEmbed）+ 網址，並抑制連結嵌入預覽
-- 頻道播完或無人 5 分鐘後自動離開語音頻道
+TypeScript、Node.js 22、discord.js v14。
 
 ## 指令
 
-| 指令 | 參數 | 說明 |
-|---|---|---|
-| `/play` | `query`（必填，YouTube 網址） | 加入語音頻道並播放，播放中則排入佇列 |
-| `/playlist` | `url`（必填，YouTube 播放清單網址） | 把清單前 50 首加入佇列，佇列滿了就停；只支援公開/非公開清單，不支援合輯（Mix） |
-| `/skip` | — | 跳過目前播放的歌曲 |
-| `/pause` | — | 暫停/繼續（同一指令切換） |
-| `/queue` | — | 顯示正在播放與待播清單（前 10 筆） |
-| `/stop` | — | 停止播放、清空佇列並離開語音頻道 |
-| `/log` | `lines`（選填，1-50，預設 20） | 查看機器人最近的 log，不用 SSH 進伺服器；僅限伺服器管理員，回覆為 ephemeral |
+| 指令 | 說明 |
+|---|---|
+| `/play <網址>` | 播放，已經有歌在播就排進佇列 |
+| `/playlist <網址>` | 匯入清單前 50 首，佇列滿了就停。公開和非公開清單都可以，不支援合輯（Mix） |
+| `/skip` | 跳過這首 |
+| `/pause` | 暫停，再打一次繼續 |
+| `/queue` | 看正在播的歌和接下來 10 首 |
+| `/removelast` | 移除最後加入的那首 |
+| `/clear` | 清空待播，不影響正在播的歌 |
+| `/stop` | 停止播放、清空佇列並離開 |
+| `/log [行數]` | 看最近的 log，預設 20 行，最多 50 行。只有伺服器管理員能用，回覆也只有自己看得到 |
 
-佇列上限 50 首。
-
-## 技術棧
-
-- TypeScript + Node.js 22（ESM）
-- discord.js v14 + @discordjs/voice v0.19
-- yt-dlp：解析歌曲 metadata，並負責實際下載音訊（處理 CDN 端的 range/續傳)
-- ffmpeg：純轉檔（PCM s16le 48kHz stereo），從 yt-dlp 的輸出 pipe 讀取，不直接打 CDN 網址
-- In-memory Queue（`Map<GuildId, Track[]>`），不做任何持久化
+暫停和跳過也可以直接按播放訊息上的按鈕。
 
 ## 本機開發
 
-### 前置需求
-
-- Node.js 22+
-- `ffmpeg`、`yt-dlp` 需在 PATH 上可執行
-- Discord Application（見下方「建立 Discord Bot」）
-
-### 設定
+需要 Node.js 22 以上，`ffmpeg` 和 `yt-dlp` 要在 PATH 裡。
 
 ```bash
 cp .env.example .env
@@ -53,56 +37,43 @@ npm run dev
 ### 建立 Discord Bot
 
 1. 到 [Discord Developer Portal](https://discord.com/developers/applications) 建立 Application
-2. Bot 分頁取得 Token → `DISCORD_TOKEN`；General Information 的 Application ID → `DISCORD_CLIENT_ID`
-3. 不需要開任何 Privileged Gateway Intent（本專案只用 `Guilds` + `GuildVoiceStates`）
-4. OAuth2 → URL Generator：
+2. Bot 分頁的 Token 填到 `DISCORD_TOKEN`，General Information 的 Application ID 填到 `DISCORD_CLIENT_ID`
+3. 不需要開任何 Privileged Gateway Intent
+4. 到 OAuth2 的 URL Generator 勾選：
    - Scopes：`bot`、`applications.commands`
    - Bot Permissions：`View Channel`、`Send Messages`、`Connect`、`Speak`
-5. 用產生的邀請連結把 bot 加進伺服器
+5. 用產生的連結把 bot 加進伺服器
 
 ## 部署（k3s / Raspberry Pi 5）
 
-僅參考作者配置
+這是我自己的設定，照抄前先改 image 名稱，`k8s/deployment.yaml` 裡也要改。
 
 ```bash
-docker build -t ghcr.io/L1amaY0796/dc-ytmusic-lite:latest .
-docker push ghcr.io/L1amaY0796/dc-ytmusic-lite:latest
+docker build -t ghcr.io/l1amay0796/dc-ytmusic-lite:latest .
+docker push ghcr.io/l1amay0796/dc-ytmusic-lite:latest
 
 kubectl create secret generic dc-ytmusic-lite-secret \
   --from-literal=DISCORD_TOKEN=xxxxx \
   --from-literal=DISCORD_CLIENT_ID=xxxxx
 
+# image 是私有的才需要
+kubectl create secret docker-registry ghcr-pull-secret \
+  --docker-server=ghcr.io \
+  --docker-username=<GitHub 帳號> \
+  --docker-password=<有 read:packages 權限的 token>
+
 kubectl apply -f k8s/deployment.yaml
 ```
 
-參考 `k8s/secret.example.yaml` 了解 Secret 需要的欄位；正式環境不要設定 `DISCORD_GUILD_ID`，讓指令走 global 註冊。
+Image 要是 arm64 的，直接在 Pi 上 build 最省事。正式環境不要設 `DISCORD_GUILD_ID`，不然指令只會註冊到那個伺服器。
 
-Image 是 arm64（`node:22-alpine`），要在 Raspberry Pi 5 原生 build，或用 `docker buildx build --platform linux/arm64` 搭配已註冊好的 QEMU/binfmt 跨架構模擬——原生 build。
+幾個設定的原因：
 
-`k8s/deployment.yaml` 用 `hostNetwork: true`：Discord 語音走 UDP，容器化網路（尤其疊加 CNI overlay）常常會卡在 UDP 交握，直接借用 host ；
-`replicas` 固定為 1，因為 in-memory Queue 綁在單一 process，不能水平擴展。
+- `hostNetwork: true`：Discord 語音走 UDP，走 CNI overlay 容易卡在交握
+- `replicas: 1`：佇列在記憶體裡，不能開多份
+- 記憶體 512Mi：256Mi 時 yt-dlp 叫起來的 JS runtime 會被 OOM kill
 
-## 已知問題 / 現況
+## 已知問題
 
-- **偶發的播放中途中斷**：即使改成 yt-dlp pipe 模式，仍偶爾觀察到歌曲提早結束。`src/player/StreamPlayer.ts` 目前保留了一段暫時性的 `AudioPlayer` debug log（標記 `TEMP`），用來持續蒐集這個問題的證據，問題排除後會移除。
-- **偶發的 `Unknown interaction`（Discord API code 10062）**：指令的 3 秒 ACK 窗口偶爾被網路延遲吃掉，屬於 Discord 的硬性限制，目前沒有程式層級的解法，重試即可。
-
-## 專案結構
-
-```
-src/
-  index.ts               # 進入點，註冊指令、處理 interaction
-  logBuffer.ts             # 攔截 console.log/warn/error，供 /log 指令讀取（in-memory，上限 200 行）
-  commands/
-    play.ts / skip.ts / pause.ts / queue.ts / stop.ts / log.ts
-  player/
-    SessionManager.ts     # 每個 guild 的連線/播放器/閒置計時器
-    StreamPlayer.ts        # yt-dlp + ffmpeg 播放管線
-    QueueManager.ts        # per-guild in-memory 佇列
-    IdleWatcher.ts          # 閒置自動離開計時器
-    oembed.ts                # YouTube oEmbed 標題查詢（/queue 顯示用）
-k8s/
-  deployment.yaml
-  secret.example.yaml
-Dockerfile
-```
+- 歌曲偶爾會提早結束。修過幾次，還在觀察。
+- 偶爾會跳 `Unknown interaction`，通常是網路慢，重打一次就好。
