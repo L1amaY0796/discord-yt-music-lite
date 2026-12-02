@@ -4,9 +4,9 @@
 
 ## 特色
 
-- 純網址輸入，不支援關鍵字搜尋（更精簡、行為更可預期）
+- 純網址輸入，不支援關鍵字搜尋
 - 串流播放，不落地存檔，不做本地快取
-- 播放中的訊息附帶 ⏸️ 暫停/繼續、⏭️ 跳過按鈕，不用打指令也能操作
+- 播放中的訊息附帶 ⏸️ 暫停/繼續、⏭️ 跳過按鈕，也可使用指令 `/pause`、`/skip`操作
 - `/queue` 待播清單顯示標題（YouTube oEmbed）+ 網址，並抑制連結嵌入預覽
 - 頻道播完或無人 5 分鐘後自動離開語音頻道
 
@@ -45,7 +45,7 @@
 ```bash
 cp .env.example .env
 # 填入 DISCORD_TOKEN、DISCORD_CLIENT_ID
-# 開發階段建議填 DISCORD_GUILD_ID，指令變更會即時生效（不用等 global command 傳播）
+# 開發階段可以填 DISCORD_GUILD_ID，指令變更會即時生效
 npm install
 npm run dev
 ```
@@ -54,13 +54,15 @@ npm run dev
 
 1. 到 [Discord Developer Portal](https://discord.com/developers/applications) 建立 Application
 2. Bot 分頁取得 Token → `DISCORD_TOKEN`；General Information 的 Application ID → `DISCORD_CLIENT_ID`
-3. **不需要**開任何 Privileged Gateway Intent（本專案只用 `Guilds` + `GuildVoiceStates`）
+3. 不需要開任何 Privileged Gateway Intent（本專案只用 `Guilds` + `GuildVoiceStates`）
 4. OAuth2 → URL Generator：
    - Scopes：`bot`、`applications.commands`
    - Bot Permissions：`View Channel`、`Send Messages`、`Connect`、`Speak`
 5. 用產生的邀請連結把 bot 加進伺服器
 
 ## 部署（k3s / Raspberry Pi 5）
+
+僅參考作者配置
 
 ```bash
 docker build -t ghcr.io/L1amaY0796/dc-ytmusic-lite:latest .
@@ -75,9 +77,10 @@ kubectl apply -f k8s/deployment.yaml
 
 參考 `k8s/secret.example.yaml` 了解 Secret 需要的欄位；正式環境不要設定 `DISCORD_GUILD_ID`，讓指令走 global 註冊。
 
-Image 是 arm64（`node:22-alpine`），要在 Raspberry Pi 5 原生 build，或用 `docker buildx build --platform linux/arm64` 搭配已註冊好的 QEMU/binfmt 跨架構模擬——原生 build 更省事也更不容易踩到跨架構模擬的坑。
+Image 是 arm64（`node:22-alpine`），要在 Raspberry Pi 5 原生 build，或用 `docker buildx build --platform linux/arm64` 搭配已註冊好的 QEMU/binfmt 跨架構模擬——原生 build。
 
-`k8s/deployment.yaml` 用 `hostNetwork: true`：Discord 語音走 UDP，容器化網路（尤其疊加 CNI overlay）常常會卡在 UDP 交握，直接借用 host 網路可以繞開這類問題；`replicas` 固定為 1，因為 in-memory Queue 綁在單一 process，不能水平擴展。
+`k8s/deployment.yaml` 用 `hostNetwork: true`：Discord 語音走 UDP，容器化網路（尤其疊加 CNI overlay）常常會卡在 UDP 交握，直接借用 host ；
+`replicas` 固定為 1，因為 in-memory Queue 綁在單一 process，不能水平擴展。
 
 ## 已知問題 / 現況
 
