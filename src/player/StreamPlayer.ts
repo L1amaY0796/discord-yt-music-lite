@@ -59,6 +59,56 @@ function appendTail(current: string, chunk: Buffer): string {
   return next.length > STDERR_TAIL_CHARS ? next.slice(-STDERR_TAIL_CHARS) : next;
 }
 
+/** 執行 yt-dlp 並回傳 stdout 第一行（-j / -J 的 JSON）；非 0 結束時以 failMessage 回報。 */
+export function runYtDlp(args: string[], failMessage: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(YT_DLP_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL');
+      reject(new StreamPlayerError('取得 YouTube 資訊逾時，請稍後再試'));
+    }, RESOLVE_TIMEOUT_MS);
+
+    proc.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk;
+    });
+    proc.stderr.on('data', (chunk: Buffer) => {
+      stderr = appendTail(stderr, chunk);
+    });
+
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      reject(new StreamPlayerError('無法啟動 yt-dlp，請確認伺服器已安裝', err));
+    });
+
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(
+          new StreamPlayerError(
+            failMessage,
+            stderr.trim() || `yt-dlp exited with code ${code}`,
+          ),
+        );
+        return;
+      }
+      // -j / -J 模式下 stderr 只會有警告，成功時也印出來供 /log 與 kubectl logs 查看。
+      if (stderr.trim()) {
+        console.warn(`[yt-dlp resolve] ${stderr.trim()}`);
+      }
+
+      const firstLine = stdout.split('\n').find((line) => line.trim().length > 0);
+      if (!firstLine) {
+        reject(new StreamPlayerError('yt-dlp 沒有回傳任何資料'));
+        return;
+      }
+      resolve(firstLine);
+    });
+  });
+}
+
 interface YtDlpMetadata {
   id?: string;
   title?: string;
@@ -155,7 +205,7 @@ export class StreamPlayer extends EventEmitter {
   private async resolve(track: QueuedTrack): Promise<ResolvedTrack> {
     const args = [...YT_DLP_COMMON_ARGS, '-j', track.query];
 
-    const stdout = await this.runYtDlp(args);
+    const stdout = await runYtDlp(args, '找不到這首歌，或影片無法播放');
 
     let data: YtDlpMetadata;
     try {
@@ -174,55 +224,6 @@ export class StreamPlayer extends EventEmitter {
       title: data.title ?? track.title ?? track.query,
       durationSec: typeof data.duration === 'number' ? data.duration : null,
     };
-  }
-
-  private runYtDlp(args: string[]): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const proc = spawn(YT_DLP_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-      let stdout = '';
-      let stderr = '';
-
-      const timer = setTimeout(() => {
-        proc.kill('SIGKILL');
-        reject(new StreamPlayerError('取得歌曲資訊逾時，請稍後再試'));
-      }, RESOLVE_TIMEOUT_MS);
-
-      proc.stdout.on('data', (chunk: Buffer) => {
-        stdout += chunk;
-      });
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderr = appendTail(stderr, chunk);
-      });
-
-      proc.on('error', (err) => {
-        clearTimeout(timer);
-        reject(new StreamPlayerError('無法啟動 yt-dlp，請確認伺服器已安裝', err));
-      });
-
-      proc.on('close', (code) => {
-        clearTimeout(timer);
-        if (code !== 0) {
-          reject(
-            new StreamPlayerError(
-              '找不到這首歌，或影片無法播放',
-              stderr.trim() || `yt-dlp exited with code ${code}`,
-            ),
-          );
-          return;
-        }
-        // -j 模式下 stderr 只會有警告，成功時也印出來供 /log 與 kubectl logs 查看。
-        if (stderr.trim()) {
-          console.warn(`[yt-dlp resolve] ${stderr.trim()}`);
-        }
-
-        const firstLine = stdout.split('\n').find((line) => line.trim().length > 0);
-        if (!firstLine) {
-          reject(new StreamPlayerError('yt-dlp 沒有回傳任何資料'));
-          return;
-        }
-        resolve(firstLine);
-      });
-    });
   }
 
   /**

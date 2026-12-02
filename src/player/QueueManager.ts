@@ -1,6 +1,6 @@
 import type { QueuedTrack } from './StreamPlayer.js';
 
-const MAX_QUEUE_SIZE = 50;
+export const MAX_QUEUE_SIZE = 50;
 
 export class QueueManager {
   private readonly queues = new Map<string, QueuedTrack[]>();

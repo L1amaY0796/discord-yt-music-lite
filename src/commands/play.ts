@@ -6,7 +6,7 @@ import { parseYoutubeUrl } from '../player/youtubeUrl.js';
 const INVALID_URL_MESSAGES = {
   invalid: '請提供有效的 YouTube 網址',
   'not-youtube': '只支援 YouTube 網址',
-  'not-a-video': '請提供單一影片的網址（不支援播放清單或頻道網址）',
+  'not-a-video': '請提供單一影片的網址（播放清單請用 /playlist）',
 } as const;
 
 export const data = new SlashCommandBuilder()

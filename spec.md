@@ -23,6 +23,7 @@
 | 功能 | 指令 | 說明 |
 |------|------|------|
 | 播放 | `/play <url>` | 僅接受 YouTube 網址（`http(s)://` 開頭），不支援關鍵字搜尋 |
+| 匯入播放清單 | `/playlist <url>` | 公開或非公開的 YouTube 清單；拒絕合輯（`RD` 開頭）與私人清單 |
 | 暫停／繼續 | `/pause` | 單一指令切換暫停/繼續，沒有獨立的 `/resume` |
 | 跳過 | `/skip` | 跳到下一首，無需投票 |
 | 停止 | `/stop` | 停止播放並清空 queue，退出頻道 |
@@ -84,7 +85,7 @@ yt-dlp -o - <url>  →  stdout pipe
 |------|------|
 | Queue 上限 | 50 首（超過則拒絕新增，回覆提示） |
 | `/queue` 顯示 | 最多顯示前 10 筆，附「還有 N 首未顯示」 |
-| YouTube 播放清單 | 僅取前 50 首，超過截斷並告知使用者 |
+| YouTube 播放清單 | `/playlist` 僅讀取前 50 首，略過私人/已刪除影片與直播；佇列滿了就停止加入並告知使用者 |
 | Queue 範圍 | 每個 Guild 獨立，互不影響 |
 | Queue 儲存內容 | video ID / query（不存 URL，避免 TTL 問題） |
 
@@ -112,7 +113,9 @@ yt-dlp -o - <url>  →  stdout pipe
 |------|--------|------------|
 | 非 http(s) 網址 | `/play` 指令參數驗證 | 請提供有效的 YouTube 網址 |
 | 加入語音頻道逾時/失敗 | `SessionManager.join()` | 無法加入語音頻道，請稍後再試 |
-| yt-dlp 解析 metadata 逾時（15 秒） | `resolve()` | 取得歌曲資訊逾時，請稍後再試 |
+| yt-dlp 解析 metadata 逾時（15 秒） | `resolve()` | 取得 YouTube 資訊逾時，請稍後再試 |
+| 私人/不存在的播放清單 | `fetchPlaylist()` | 無法讀取這份播放清單，可能是私人或已刪除（只支援公開或非公開的清單） |
+| 合輯（Mix） | `/playlist` 指令參數驗證 | 不支援 YouTube 合輯（Mix） |
 | 直播串流（`is_live: true`） | `resolve()` | 目前不支援直播串流播放 |
 | yt-dlp 解析/下載失敗（涵蓋年齡限制、私密、已刪除等情況） | `resolve()` / 下載階段 | 找不到這首歌，或影片無法播放 / 下載音訊時發生錯誤，可能是網路或來源問題 |
 | yt-dlp 或 ffmpeg 執行檔缺失 | spawn 失敗 | 無法啟動 yt-dlp，請確認伺服器已安裝 / 音訊轉檔失敗，請確認伺服器已安裝 ffmpeg |
@@ -225,6 +228,7 @@ dc-ytmusic-lite/
 │   ├── logBuffer.ts          # 攔截 console.log/warn/error，供 /log 讀取（in-memory，上限 200 行）
 │   ├── commands/
 │   │   ├── play.ts           # /play <url>（僅接受網址）
+│   │   ├── playlist.ts       # /playlist <url>
 │   │   ├── skip.ts           # /skip
 │   │   ├── pause.ts          # /pause（切換暫停/繼續）
 │   │   ├── queue.ts          # /queue（顯示前 10 筆）
@@ -236,6 +240,7 @@ dc-ytmusic-lite/
 │       ├── QueueManager.ts   # In-memory Queue（Map<GuildId, Track[]>），上限 50 首
 │       ├── StreamPlayer.ts   # yt-dlp pipe → ffmpeg → AudioResource
 │       ├── IdleWatcher.ts    # 閒置偵測，自動退出頻道
+│       ├── playlist.ts       # 用 yt-dlp --flat-playlist 列出清單內容
 │       └── oembed.ts         # YouTube oEmbed 標題查詢（/queue 顯示用）
 ├── k8s/
 │   ├── deployment.yaml       # k3s Deployment（nodeSelector + hostNetwork）

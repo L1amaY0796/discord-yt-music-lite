@@ -1,5 +1,8 @@
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
 const SHORT_HOST = 'youtu.be';
+const PLAYLIST_ID_PATTERN = /^[\w-]{10,}$/;
+// 稍後觀看、喜歡的影片、YouTube Music 喜歡的音樂：只有本人看得到。
+const PRIVATE_PLAYLIST_IDS = new Set(['WL', 'LL', 'LM']);
 const VIDEO_ID_PATTERN = /^[\w-]{11}$/;
 // /shorts/<id>、/live/<id>、/embed/<id>
 const PATH_ID_PATTERN = /^\/(?:shorts|live|embed)\/([^/]+)/;
@@ -41,4 +44,32 @@ export function parseYoutubeUrl(input: string): ParsedYoutubeUrl {
     return { ok: false, reason: 'not-a-video' };
   }
   return { ok: true, videoId, url: `https://www.youtube.com/watch?v=${videoId}` };
+}
+
+export type ParsedPlaylistUrl =
+  | { ok: true; url: string }
+  | { ok: false; reason: 'invalid' | 'not-youtube' | 'not-a-playlist' | 'mix' | 'private' };
+
+/** 取出網址的 list= 並正規化成播放清單網址；watch?v=...&list=... 也接受。網域限制理由同上。 */
+export function parsePlaylistUrl(input: string): ParsedPlaylistUrl {
+  let parsed: URL;
+  try {
+    parsed = new URL(input.trim());
+  } catch {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, reason: 'invalid' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== SHORT_HOST && !YOUTUBE_HOSTS.has(host)) {
+    return { ok: false, reason: 'not-youtube' };
+  }
+
+  const listId = parsed.searchParams.get('list') ?? '';
+  if (PRIVATE_PLAYLIST_IDS.has(listId)) return { ok: false, reason: 'private' };
+  // 合輯（Mix / 電台）的 ID 都是 RD 開頭，內容由演算法無限產生。
+  if (listId.startsWith('RD')) return { ok: false, reason: 'mix' };
+  if (!PLAYLIST_ID_PATTERN.test(listId)) return { ok: false, reason: 'not-a-playlist' };
+  return { ok: true, url: `https://www.youtube.com/playlist?list=${listId}` };
 }
